@@ -3,7 +3,14 @@
 
 set -euo pipefail
 
-SCRIPT="$(readlink -f "${BASH_SOURCE[0]}")"
+# Portable realpath: handles macOS which lacks readlink -f
+_realpath() {
+    local t="$1"
+    [[ "$t" != /* ]] && t="$PWD/$t"
+    local dir; dir="$(cd -P "$(dirname "$t")" 2>/dev/null && pwd -P)" || return 1
+    echo "$dir/$(basename "$t")"
+}
+SCRIPT="$(_realpath "${BASH_SOURCE[0]}")"
 SCRIPT_DIR="$(dirname "$SCRIPT")"
 SOCK="tmax"
 CONF_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/tmax"
@@ -29,6 +36,16 @@ pick_dark_color() {
 pick_bg_tint() {
     local idx="$1"
     echo "${BG_TINTS[$((idx % ${#BG_TINTS[@]}))]}"
+}
+
+# Portable shuffle of 0..N: uses shuf (GNU) or awk fallback (macOS)
+_shuf_range() {
+    local max=$1
+    if command -v shuf &>/dev/null; then
+        shuf -i "0-$max"
+    else
+        awk -v n="$max" 'BEGIN{srand();for(i=0;i<=n;i++)a[i]=i;for(i=n;i>0;i--){j=int(rand()*(i+1));t=a[i];a[i]=a[j];a[j]=t};for(i=0;i<=n;i++)print a[i]}'
+    fi
 }
 
 pick_label() {
@@ -160,12 +177,18 @@ case "${1:-start}" in
         session="${2:?session name required}"
         idx="${3:?window index required}"
         # Collect colors already in use by other windows
-        mapfile -t used_colors < <(tmux -L "$SOCK" list-windows -t "$session" -F "#{@tmax_color}" 2>/dev/null | grep -v '^$')
+        used_colors=()
+        while IFS= read -r _c; do
+            [[ -n "$_c" ]] && used_colors+=("$_c")
+        done < <(tmux -L "$SOCK" list-windows -t "$session" -F "#{@tmax_color}" 2>/dev/null)
         # Shuffle palette and pick first unused color
         color=""
         dark_color=""
         bg_tint=""
-        mapfile -t indices < <(shuf -i 0-$((${#COLORS[@]}-1)))
+        indices=()
+        while IFS= read -r _i; do
+            indices+=("$_i")
+        done < <(_shuf_range $(( ${#COLORS[@]} - 1 )))
         for i in "${indices[@]}"; do
             c="${COLORS[$i]}"
             in_use=0

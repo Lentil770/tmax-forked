@@ -186,22 +186,29 @@ handle_mouse() {
 tput clear 2>/dev/null || printf '\033[2J\033[H'
 enable_mouse
 
-SELF="$(readlink -f "${BASH_SOURCE[0]}")"
-SELF_MTIME=$(stat -c %Y "$SELF" 2>/dev/null)
+_realpath() {
+    local t="$1"
+    [[ "$t" != /* ]] && t="$PWD/$t"
+    local dir; dir="$(cd -P "$(dirname "$t")" 2>/dev/null && pwd -P)" || return 1
+    echo "$dir/$(basename "$t")"
+}
+_file_mtime() { stat -c %Y "$1" 2>/dev/null || stat -f %m "$1" 2>/dev/null; }
+SELF="$(_realpath "${BASH_SOURCE[0]}")"
+SELF_MTIME=$(_file_mtime "$SELF")
 
 while true; do
     draw
 
     key=""
-    IFS= read -r -s -N 1 -t 0.2 key 2>/dev/null || true
+    IFS= read -r -s -n 1 -t 0.2 key 2>/dev/null || true
 
     if [[ -n "$key" ]]; then
         if [[ "$key" == $'\033' ]]; then
             rest="" c=""
-            IFS= read -r -s -N 1 -t 0.05 c 2>/dev/null || true
+            IFS= read -r -s -n 1 -t 0.05 c 2>/dev/null || true
             rest="$c"
             if [[ "$c" == "[" ]]; then
-                while IFS= read -r -s -N 1 -t 0.05 c 2>/dev/null; do
+                while IFS= read -r -s -n 1 -t 0.05 c 2>/dev/null; do
                     rest+="$c"
                     [[ "$c" =~ [A-Za-z] ]] && break
                 done
@@ -227,7 +234,7 @@ while true; do
         fi
     fi
 
-    new_mtime=$(stat -c %Y "$SELF" 2>/dev/null)
+    new_mtime=$(_file_mtime "$SELF")
     if [[ "$new_mtime" != "$SELF_MTIME" ]]; then
         disable_mouse
         exec env TMAX_SESSION="$SESSION" TMAX_POPUP="$POPUP_MODE" TMAX_PANE="$TMAX_PANE" "$SELF"
